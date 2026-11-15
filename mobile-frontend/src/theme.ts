@@ -1,0 +1,31 @@
+export const themes = {
+  light: {
+    bg: "#f8f7fc",
+    card: "#ffffff",
+    text: "#17212a",
+    muted: "#64727e",
+    border: "#e2e8ec",
+    purple: "#71569a",
+    orange: "#a65c31",
+    blue: "#397cb4",
+    pink: "#a84e7a",
+    buttonText: "#ffffff",
+    activity: "#fff0e6",
+    gradient: ["#9acfe9", "#f4bcd6", "#ffc092"] as const,
+  },
+  dark: {
+    bg: "#13131c",
+    card: "#20202c",
+    text: "#f5f7f8",
+    muted: "#aab4be",
+    border: "#353442",
+    purple: "#c1b2fa",
+    orange: "#f4bd98",
+    blue: "#a6d1f5",
+    pink: "#f0b4d0",
+    buttonText: "#17202a",
+    activity: "#3a2d29",
+    gradient: ["#263d59", "#65435f", "#855044"] as const,
+  },
+};
+export type Theme = typeof themes.light | typeof themes.dark;
