@@ -9,9 +9,11 @@ import {
   requestToDraft,
   Section,
   RequestData,
-  Prediction,
+  Analysis,
+  demoRequest,
+  fieldLabel,
 } from "./model";
-import { predict } from "./api";
+import { analyze } from "./api";
 const sections: Section[] = ["biomarker", "activity", "sleep"];
 const labels = {
   biomarker: "Biomarkers",
@@ -29,7 +31,7 @@ export function DataForm({
   initial: RequestData | null;
   age: string;
   baseUrl: string;
-  onSave: (req: RequestData, result: Prediction) => void;
+  onSave: (req: RequestData, result: Analysis) => void;
   onCancel: () => void;
   onStepChange?: () => void;
 }) {
@@ -46,6 +48,7 @@ export function DataForm({
   const [enabled, setEnabled] = useState<Section[]>(
     initial ? sections.filter((k) => initial[k]) : ["biomarker"],
   );
+  const [more, setMore] = useState(false);
   const [step, setStep] = useState(0);
   const [active, setActive] = useState<Section>(enabled[0] ?? "biomarker");
   const [error, setError] = useState("");
@@ -76,7 +79,7 @@ export function DataForm({
     try {
       const req = buildRequest(ageText, enabled, draft);
       setBusy(true);
-      const result = await predict(baseUrl, req);
+      const result = await analyze(baseUrl, req);
       if (mounted.current) onSave(req, result);
     } catch (e) {
       if (mounted.current) setError((e as Error).message);
@@ -124,7 +127,7 @@ export function DataForm({
         <T style={{ color: c.muted, marginBottom: 22 }}>
           {
             [
-              "You only need one complete data source to begin.",
+              "Select at least one data source. Biomarkers can be partial; sleep and activity require all fields.",
               "Enter measured values in the units shown below.",
               "Check your entries before sending them for calculation.",
             ][step]
@@ -196,6 +199,20 @@ export function DataForm({
         )}
         {step === 1 && (
           <>
+            <Button
+              secondary
+              label="Fill sample values"
+              onPress={() => {
+                setAge(String(demoRequest.age));
+                setDraft(requestToDraft(demoRequest));
+                setEnabled(sections);
+                setActive("biomarker");
+                setError("");
+              }}
+            />
+            <T style={[s.small, { color: c.muted, marginBottom: 12 }]}>
+              Loads the example age and all three data sources.
+            </T>
             <View
               style={{
                 flexDirection: "row",
@@ -236,70 +253,91 @@ export function DataForm({
                   ? "Use preprocessed MIMS summaries. Do not enter step counts."
                   : active === "sleep"
                     ? "Use at least four nights. All sleep measurements are in minutes."
-                    : "Use your measured values. Leave this source out if you don’t have all required results."}
+                    : "Enter whatever your latest checkup included. Every field is optional."}
               </T>
-              {fields[active].map((f) =>
-                f.choices ? (
-                  <View key={f.key} style={{ marginBottom: 22 }}>
-                    <T style={{ marginBottom: 10 }}>{f.label}</T>
-                    <View
-                      style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}
-                    >
-                      {f.choices.map((label, i) => (
-                        <Pressable
-                          key={label}
-                          accessibilityRole="radio"
-                          accessibilityState={{
-                            checked: draft[f.key] === String(i + 1),
-                          }}
-                          onPress={() =>
-                            setDraft((d) => ({ ...d, [f.key]: String(i + 1) }))
-                          }
-                          style={{
-                            minHeight: 44,
-                            padding: 12,
-                            borderRadius: 12,
-                            borderWidth: 1,
-                            borderColor:
-                              draft[f.key] === String(i + 1)
-                                ? c.purple
-                                : c.border,
-                            backgroundColor:
-                              draft[f.key] === String(i + 1)
-                                ? c.purple
-                                : c.card,
-                          }}
-                        >
-                          <T
+              {fields[active]
+                .filter(
+                  (f) => active !== "biomarker" || more || f.group !== "more",
+                )
+                .map((f) =>
+                  f.choices ? (
+                    <View key={f.key} style={{ marginBottom: 22 }}>
+                      <T style={{ marginBottom: 10 }}>{f.label}</T>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          gap: 8,
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        {f.choices.map((label, i) => (
+                          <Pressable
+                            key={label}
+                            accessibilityRole="radio"
+                            accessibilityState={{
+                              checked: draft[f.key] === String(i + 1),
+                            }}
+                            onPress={() =>
+                              setDraft((d) => ({
+                                ...d,
+                                [f.key]:
+                                  d[f.key] === String(i + 1)
+                                    ? ""
+                                    : String(i + 1),
+                              }))
+                            }
                             style={{
-                              color:
+                              minHeight: 44,
+                              padding: 12,
+                              borderRadius: 12,
+                              borderWidth: 1,
+                              borderColor:
                                 draft[f.key] === String(i + 1)
-                                  ? c.buttonText
-                                  : c.text,
+                                  ? c.purple
+                                  : c.border,
+                              backgroundColor:
+                                draft[f.key] === String(i + 1)
+                                  ? c.purple
+                                  : c.card,
                             }}
                           >
-                            {label}
-                          </T>
-                        </Pressable>
-                      ))}
+                            <T
+                              style={{
+                                color:
+                                  draft[f.key] === String(i + 1)
+                                    ? c.buttonText
+                                    : c.text,
+                              }}
+                            >
+                              {label}
+                            </T>
+                          </Pressable>
+                        ))}
+                      </View>
                     </View>
-                  </View>
-                ) : (
-                  <Field
-                    key={f.key}
-                    label={f.label}
-                    value={draft[f.key] ?? ""}
-                    placeholder={
-                      f.max === undefined
-                        ? `${f.min} or higher`
-                        : `${f.min}–${f.max}`
-                    }
-                    keyboardType="decimal-pad"
-                    onChangeText={(v) =>
-                      setDraft((d) => ({ ...d, [f.key]: v }))
-                    }
-                  />
-                ),
+                  ) : (
+                    <Field
+                      key={f.key}
+                      label={fieldLabel(f)}
+                      value={draft[f.key] ?? ""}
+                      placeholder={
+                        f.max === undefined
+                          ? `${f.min} or higher`
+                          : `${f.min}–${f.max}`
+                      }
+                      keyboardType="decimal-pad"
+                      onChangeText={(v) =>
+                        setDraft((d) => ({ ...d, [f.key]: v }))
+                      }
+                    />
+                  ),
+                )}
+              {active === "biomarker" && (
+                <Button
+                  secondary
+                  label={more ? "Hide more lab results" : "More lab results"}
+                  onPress={() => setMore((v) => !v)}
+                />
               )}
             </Card>
           </>
@@ -317,22 +355,24 @@ export function DataForm({
                 <T style={[s.bold, { color: c.purple, marginBottom: 12 }]}>
                   {labels[section]}
                 </T>
-                {fields[section].map((f) => (
-                  <View key={f.key} style={[s.row, { paddingVertical: 8 }]}>
-                    <T style={{ flex: 1, fontSize: 12, color: c.muted }}>
-                      {f.label}
-                    </T>
-                    <T style={{ fontSize: 13 }}>
-                      {f.choices
-                        ? f.choices[Number(draft[f.key]) - 1]
-                        : draft[f.key]}
-                    </T>
-                  </View>
-                ))}
+                {fields[section]
+                  .filter((f) => draft[f.key]?.trim())
+                  .map((f) => (
+                    <View key={f.key} style={[s.row, { paddingVertical: 8 }]}>
+                      <T style={{ flex: 1, fontSize: 12, color: c.muted }}>
+                        {fieldLabel(f)}
+                      </T>
+                      <T style={{ fontSize: 13 }}>
+                        {f.choices
+                          ? f.choices[Number(draft[f.key]) - 1]
+                          : draft[f.key]}
+                      </T>
+                    </View>
+                  ))}
               </Card>
             ))}
             <T style={{ fontSize: 12, color: c.muted, marginBottom: 16 }}>
-              These entries will be sent to your configured prediction API. They
+              These entries will be sent to your configured analysis API. They
               remain in app memory for this session.
             </T>
           </>

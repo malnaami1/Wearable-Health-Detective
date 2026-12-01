@@ -17,6 +17,22 @@ export function Dashboard({
   onOpen: (screen: "entry" | "factors" | "activity" | "markers") => void;
 }) {
   const c = useTheme();
+  const b = data?.biomarker;
+  const markerSummary = b
+    ? [
+        b.bmi !== undefined ? `BMI ${b.bmi}` : "",
+        b.glucose !== undefined ? `glucose ${b.glucose} mg/dL` : "",
+        b.systolic_bp !== undefined && b.diastolic_bp !== undefined
+          ? `BP ${b.systolic_bp}/${b.diastolic_bp} mmHg`
+          : b.systolic_bp !== undefined
+            ? `Systolic BP ${b.systolic_bp} mmHg`
+            : b.diastolic_bp !== undefined
+              ? `Diastolic BP ${b.diastolic_bp} mmHg`
+              : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
   return (
     <>
       <Pressable
@@ -198,9 +214,10 @@ export function Dashboard({
           <View style={{ flex: 1 }}>
             <T style={s.bold}>Your biomarkers</T>
             <T style={{ fontSize: 12, color: c.muted, marginTop: 3 }}>
-              {data?.biomarker
-                ? `BMI ${data.biomarker.bmi} · glucose ${data.biomarker.fasting_glucose} mg/dL`
-                : "Add measurements when you’re ready"}
+              {markerSummary ||
+                (b
+                  ? "View entered measurements"
+                  : "Add measurements when you’re ready")}
             </T>
           </View>
           <Ionicons name="chevron-forward" size={18} color={c.muted} />

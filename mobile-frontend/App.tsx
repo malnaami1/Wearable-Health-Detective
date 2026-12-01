@@ -38,12 +38,15 @@ import {
   useTheme,
 } from "./src/ui";
 import { DataForm } from "./src/DataForm";
+import { Results } from "./src/Results";
+import { Habits } from "./src/Habits";
+import { useHabits } from "./src/useHabits";
 import {
-  Prediction,
+  Analysis,
   RequestData,
-  demoPrediction,
+  demoAnalysis,
   demoRequest,
-  gapLabel,
+  fields,
 } from "./src/model";
 
 type Screen =
@@ -56,8 +59,9 @@ type Screen =
   | "editProfile"
   | "entry"
   | "factors"
-  | "about";
-const tabs = ["summary", "activity", "markers"] as const;
+  | "about"
+  | "habits";
+const tabs = ["summary", "activity", "markers", "habits"] as const;
 const days = ["M", "T", "W", "T", "F", "S", "S"];
 export default function App() {
   const [dark, setDark] = useState(false);
@@ -98,6 +102,7 @@ function MobileApp({
       "summary",
       "activity",
       "markers",
+      "habits",
       "profile",
       "editProfile",
       "entry",
@@ -114,9 +119,13 @@ function MobileApp({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [notice, setNotice] = useState("");
-  const [apiUrl, setApiUrl] = useState(process.env.EXPO_PUBLIC_API_URL ?? "");
+  const [apiUrl, setApiUrl] = useState(
+    process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000",
+  );
   const [request, setRequest] = useState<RequestData | null>(null);
-  const [result, setResult] = useState<Prediction | null>(null);
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [updatedAt, setUpdatedAt] = useState("");
+  const habitStore = useHabits(preview);
   const [history, setHistory] = useState<{ age: number; date: string }[]>([]);
   const [editName, setEditName] = useState("");
   const [editAge, setEditAge] = useState("");
@@ -127,7 +136,7 @@ function MobileApp({
   function startDemo() {
     setPreview(true);
     setPassword("");
-    setResult(null);
+    setAnalysis(null);
     setRequest(null);
     setHistory([]);
     go("summary");
@@ -135,16 +144,17 @@ function MobileApp({
   function startFresh() {
     setPreview(false);
     setPassword("");
-    setResult(null);
+    setAnalysis(null);
     setRequest(null);
     setHistory([]);
     go("summary");
   }
   function endSession() {
     setPreview(false);
-    setResult(null);
+    setAnalysis(null);
     setRequest(null);
     setHistory([]);
+    habitStore.clear();
     setName("");
     setAge("");
     setEmail("");
@@ -152,7 +162,8 @@ function MobileApp({
     go("login");
   }
   const data = preview ? demoRequest : request;
-  const prediction = preview ? demoPrediction : result;
+  const currentAnalysis = preview ? demoAnalysis : analysis;
+  const prediction = currentAnalysis?.prediction ?? null;
   const auth = screen === "login" || screen === "signup";
   const fullGradient = auth || screen === "profile" || screen === "editProfile";
   const main = tabs.includes(screen as (typeof tabs)[number]);
@@ -167,6 +178,7 @@ function MobileApp({
     entry: "Your health data",
     factors: "Contributing factors",
     about: "About the estimate",
+    habits: "Habits",
   };
   const subtitle: Partial<Record<Screen, string>> = {
     login: "See your health trends in one place.",
@@ -176,6 +188,7 @@ function MobileApp({
     profile: "Your profile and data",
     entry: "Use the measurements you have",
     factors: "How each input relates to your estimate",
+    habits: "Small steps, one day at a time",
   };
   const muted = { color: c.muted };
   const colors = dark
@@ -185,10 +198,15 @@ function MobileApp({
     setNotice(
       "Account sign-in is not connected yet. Use Preview the app to explore, or Continue without an account to enter data. Passwords are never saved or sent.",
     );
-  function formSaved(req: RequestData, p: Prediction) {
+  function formSaved(req: RequestData, result: Analysis) {
+    const p = result.prediction;
+    habitStore.updateRecommendations(result.recommendations);
+    setUpdatedAt(
+      new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+    );
     setPreview(false);
     setRequest(req);
-    setResult(p);
+    setAnalysis(result);
     setAge(String(req.age));
     setHistory((h) =>
       [
@@ -488,6 +506,13 @@ function MobileApp({
                       preview={preview}
                       onOpen={go}
                     />
+                    <Card>
+                      <T style={s.bold}>Your habits</T>
+                      <Link
+                        label="See your habits"
+                        onPress={() => go("habits")}
+                      />
+                    </Card>
                     {preview ? (
                       <>
                         <T style={[s.small, muted]}>
@@ -499,7 +524,7 @@ function MobileApp({
                       <>
                         <Button
                           label={
-                            result ? "Update health data" : "Add health data"
+                            analysis ? "Update health data" : "Add health data"
                           }
                           onPress={() => go("entry")}
                         />
@@ -530,14 +555,10 @@ function MobileApp({
                     >
                       <T style={[s.small, muted]}>AVERAGE DAILY ACTIVITY</T>
                       <T style={s.big}>
-                        {preview
-                          ? "7,240"
-                          : (data?.activity?.avg_daily_activity ?? "—")}
+                        {data?.activity?.avg_daily_activity ?? "—"}
                       </T>
                       <T style={muted}>
-                        {preview
-                          ? "steps per day · example"
-                          : "MIMS per valid minute"}
+                        MIMS per valid minute {preview ? "· example" : ""}
                       </T>
                       {preview ? (
                         <View
@@ -561,11 +582,9 @@ function MobileApp({
                         <View style={s.gap} />
                       )}
                       <T style={[muted, s.small]}>
-                        {preview
-                          ? "Your recent movement patterns"
-                          : data?.activity
-                            ? `${data.activity.avg_active_minutes} active minutes per day`
-                            : "No activity measurements entered yet."}
+                        {data?.activity
+                          ? `${data.activity.avg_active_minutes} active minutes per day`
+                          : "No activity measurements entered yet."}
                       </T>
                     </Card>
                     <Title>Activity over time</Title>
@@ -620,43 +639,35 @@ function MobileApp({
                 {screen === "markers" && (
                   <>
                     <Title>Recent measurements</Title>
-                    {(preview
-                      ? [
-                          ["Blood pressure", "118/76", "mmHg · example"],
-                          ["Cholesterol", "186", "mg/dL · example"],
-                          ["BMI", "23.8", "kg/m²"],
-                          ["Glucose", "92", "mg/dL"],
-                        ]
-                      : [
-                          ["BMI", data?.biomarker?.bmi, "kg/m²"],
-                          [
-                            "Fasting glucose",
-                            data?.biomarker?.fasting_glucose,
-                            "mg/dL",
-                          ],
-                          [
-                            "2-hour glucose",
-                            data?.biomarker?.glucose_2hr,
-                            "mg/dL",
-                          ],
-                          ["Insulin", data?.biomarker?.insulin, "µU/mL"],
-                        ]
-                    ).map(([label, value, unit]) => (
-                      <Card key={String(label)} style={{ minHeight: 98 }}>
-                        <T style={muted}>{label}</T>
-                        <View style={s.row}>
-                          <T style={s.number}>{value ?? "—"}</T>
-                          <T style={[muted, s.small]}>{unit}</T>
-                        </View>
+                    {!data?.biomarker && (
+                      <Card>
+                        <T>No biomarkers entered yet.</T>
                       </Card>
-                    ))}
+                    )}
+                    {fields.biomarker
+                      .filter((f) => data?.biomarker?.[f.key] !== undefined)
+                      .map((f) => {
+                        const value = data?.biomarker?.[f.key];
+                        return (
+                          <Card key={f.key} style={{ minHeight: 98 }}>
+                            <T style={muted}>{f.label}</T>
+                            <View style={s.row}>
+                              <T style={s.number}>
+                                {f.choices && value !== undefined
+                                  ? f.choices[value - 1]
+                                  : value}
+                              </T>
+                              <T style={[muted, s.small]}>{f.unit}</T>
+                            </View>
+                          </Card>
+                        );
+                      })}
                     <View style={s.gap} />
                     <Card>
                       <T style={s.bold}>How these relate to your estimate</T>
                       <T style={[muted, s.small, { marginVertical: 18 }]}>
                         The model uses the supported measurements you provide.
-                        Blood pressure and cholesterol are design examples; the
-                        supplied model does not accept them.
+                        Measurements are shown only when provided.
                       </T>
                       {detailLink()}
                     </Card>
@@ -680,67 +691,32 @@ function MobileApp({
                 )}
                 {screen === "factors" && (
                   <>
-                    {prediction ? (
-                      <>
-                        <Card>
-                          <T style={{ color: c.purple }}>
-                            Biological age {preview ? "· example" : ""}
-                          </T>
-                          <T style={s.big}>
-                            {prediction.predicted_biological_age}
-                          </T>
-                          <T>{gapLabel(prediction.gap)}</T>
-                        </Card>
-                        <Title>Model contributions</Title>
-                        <T style={[muted, s.small, { marginBottom: 16 }]}>
-                          Negative values lower the estimate; positive values
-                          raise it. These are model associations, not causes.
-                        </T>
-                        {prediction.factors.map((f, i) => (
-                          <Card key={`${f.name}-${i}`}>
-                            <View style={s.row}>
-                              <T style={[s.bold, { flex: 1 }]}>{f.name}</T>
-                              <T
-                                style={{
-                                  color: f.impact_years < 0 ? c.blue : c.orange,
-                                }}
-                              >
-                                {f.impact_years > 0 ? "+" : ""}
-                                {f.impact_years.toFixed(2)} yr
-                              </T>
-                            </View>
-                            <T style={[muted, s.small]}>
-                              Value: {f.value} · {f.source ?? "Model"}
-                            </T>
-                          </Card>
-                        ))}
-                        <Card>
-                          <T>
-                            Other contributions:{" "}
-                            {prediction.other_years.toFixed(2)} years
-                          </T>
-                          <T style={[muted, s.small, { marginTop: 12 }]}>
-                            Model weights:{" "}
-                            {Object.entries(prediction.weights_used)
-                              .map(([k, v]) => `${k} ${(v * 100).toFixed(1)}%`)
-                              .join(" · ")}
-                          </T>
-                        </Card>
-                      </>
-                    ) : (
-                      <Card>
-                        <T>No estimate yet. Add your data first.</T>
-                        <Button
-                          label="Add health data"
-                          onPress={() => go("entry")}
-                        />
-                      </Card>
-                    )}
+                    <Results
+                      analysis={currentAnalysis}
+                      preview={preview}
+                      onEdit={() => go("entry")}
+                    />
                     <Link
                       label="About the estimate"
                       onPress={() => go("about")}
                     />
                   </>
+                )}
+                {screen === "habits" && (
+                  <Habits
+                    recommendations={
+                      preview
+                        ? demoAnalysis.recommendations
+                        : habitStore.recommendations
+                    }
+                    progress={habitStore.progress}
+                    prediction={prediction}
+                    updatedAt={preview ? "7:24 PM" : updatedAt}
+                    ready={preview || habitStore.ready}
+                    storageError={!preview && habitStore.storageError}
+                    onToggle={habitStore.toggle}
+                    onEdit={() => go("entry")}
+                  />
                 )}
                 {screen === "profile" && (
                   <>
@@ -808,7 +784,8 @@ function MobileApp({
                         onPress={() => go("markers")}
                       />
                       <T style={[s.small, muted]}>
-                        BMI, glucose, insulin and questionnaire inputs
+                        BMI, blood pressure, glucose and other laboratory
+                        measurements
                       </T>
                     </Card>
                     <Title>Preferences</Title>
@@ -838,7 +815,7 @@ function MobileApp({
                     <Card>
                       <Field
                         label="API address"
-                        placeholder="http://192.168.1.20:8000"
+                        placeholder="http://localhost:8000"
                         value={apiUrl}
                         onChangeText={setApiUrl}
                         autoCapitalize="none"
@@ -846,9 +823,8 @@ function MobileApp({
                         keyboardType="url"
                       />
                       <T style={[s.small, muted]}>
-                        Use your computer’s network IP for a physical phone.
-                        This address applies immediately to your next
-                        prediction.
+                        For the laptop demo, use http://localhost:8000. This
+                        address applies immediately to your next prediction.
                       </T>
                     </Card>
                     <Link
@@ -892,7 +868,7 @@ function MobileApp({
                         setName(editName.trim());
                         if (editAge !== age) {
                           setAge(editAge);
-                          setResult(null);
+                          setAnalysis(null);
                           setHistory([]);
                           setPreview(false);
                           if (request)
@@ -922,9 +898,10 @@ function MobileApp({
                       are cleared when you end the session or reload.
                     </T>
                     <T style={{ marginTop: 16 }}>
-                      Account services, wearable syncing and saved history are
-                      not connected in this starter. No recommendation service
-                      is called.
+                      Account services and wearable syncing are not connected.
+                      Habit suggestions are based on your results, not medical
+                      advice. The habit list and check-offs are saved on this
+                      device until you end the session.
                     </T>
                   </Card>
                 )}
@@ -951,7 +928,9 @@ function MobileApp({
           >
             {tabs.map((tab, i) => {
               const color =
-                screen === tab ? [c.purple, c.orange, c.blue][i] : c.muted;
+                screen === tab
+                  ? [c.purple, c.orange, c.blue, c.purple][i]
+                  : c.muted;
               return (
                 <Pressable
                   key={tab}
@@ -970,7 +949,7 @@ function MobileApp({
                     style={{
                       backgroundColor:
                         screen === tab ? color + "18" : "transparent",
-                      paddingHorizontal: 22,
+                      paddingHorizontal: 14,
                       paddingVertical: 7,
                       borderRadius: 18,
                     }}
@@ -982,6 +961,7 @@ function MobileApp({
                             "grid-outline",
                             "walk-outline",
                             "pulse-outline",
+                            "checkbox-outline",
                           ] as const
                         )[i]
                       }
@@ -994,7 +974,9 @@ function MobileApp({
                       ? "Summary"
                       : tab === "activity"
                         ? "Activity"
-                        : "Markers"}
+                        : tab === "markers"
+                          ? "Markers"
+                          : "Habits"}
                   </T>
                 </Pressable>
               );
