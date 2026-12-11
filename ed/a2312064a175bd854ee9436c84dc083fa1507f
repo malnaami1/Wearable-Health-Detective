@@ -1,0 +1,8 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "autter_version": "1.6.9",
+  "base_commit_sha": "eda2312064a175bd854ee9436c84dc083fa1507f",
+  "branch": "final",
+  "prompts": {}
+}
