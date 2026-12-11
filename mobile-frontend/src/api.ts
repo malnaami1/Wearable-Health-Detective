@@ -82,7 +82,7 @@ export async function analyze(
       );
     if (error instanceof TypeError)
       throw new Error(
-        "Cannot reach the backend. Make sure it’s running on http://localhost:8000.",
+        `Cannot reach the backend at ${base}. Make sure it is running, or change the address in Profile.`,
       );
     throw error;
   } finally {

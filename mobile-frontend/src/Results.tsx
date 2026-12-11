@@ -1,7 +1,8 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 import { Analysis, Factor, missingLabel } from "./model";
-import { Button, Card, Link, T, Title, s, useTheme } from "./ui";
+import { Button, Card, Grow, Link, T, Title, s, useTheme } from "./ui";
+import { AgeRuler } from "./AgeRuler";
 
 const signed = (value: number, decimals = 1) =>
   `${value > 0 ? "+" : ""}${value.toFixed(decimals)}`;
@@ -34,32 +35,59 @@ export function Results({
   );
   function row(f: Factor, index: number, bar: boolean) {
     const color = f.impact_years < 0 ? c.blue : c.orange;
+    const share = (Math.abs(f.impact_years) / max) * 50;
     return (
-      <View key={`${f.name}-${index}`} style={{ marginBottom: 16 }}>
+      <View key={`${f.name}-${index}`} style={{ marginBottom: 18 }}>
         <View style={s.row}>
           <T style={[s.bold, { flex: 1 }]}>{f.name}</T>
-          <T style={{ color }}>{signed(f.impact_years, 2)} yr</T>
+          <T style={{ color, fontFamily: "SpaceMono_700Bold" }}>
+            {signed(f.impact_years, 2)} yr
+          </T>
         </View>
         <T style={[s.small, { color: c.muted }]}>
           Value: {f.value} · {f.source ?? "Model"}
         </T>
         {bar && (
           <View
+            accessible
+            accessibilityLabel={`${f.name} ${f.impact_years < 0 ? "lowers" : "raises"} the estimate by ${Math.abs(f.impact_years).toFixed(2)} years`}
             style={{
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: c.border,
+              height: 10,
               marginTop: 8,
+              borderRadius: 5,
+              backgroundColor: c.border + "99",
+              flexDirection: "row",
             }}
           >
-            <View
-              style={{
-                width: `${(Math.abs(f.impact_years) / max) * 100}%`,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: color,
-              }}
-            />
+            <View style={{ width: "50%", alignItems: "flex-end" }}>
+              {f.impact_years < 0 && (
+                <Grow
+                  pct={share * 2}
+                  index={index}
+                  style={{
+                    height: 10,
+                    borderTopLeftRadius: 5,
+                                        borderBottomLeftRadius: 5,
+                    backgroundColor: color,
+                  }}
+                />
+              )}
+            </View>
+            <View style={{ width: 2, height: 10, backgroundColor: c.muted }} />
+            <View style={{ flex: 1 }}>
+              {f.impact_years > 0 && (
+                <Grow
+                  pct={share * 2}
+                  index={index}
+                  style={{
+                    height: 10,
+                    borderTopRightRadius: 5,
+                                        borderBottomRightRadius: 5,
+                    backgroundColor: color,
+                  }}
+                />
+              )}
+            </View>
           </View>
         )}
       </View>
@@ -67,13 +95,30 @@ export function Results({
   }
   return (
     <>
-      <Card>
-        <T style={{ color: c.purple }}>
-          {preview ? "EXAMPLE ESTIMATE" : "YOUR ESTIMATE"}
+      <Card style={{ paddingBottom: 8 }}>
+        <T style={{ color: c.muted }}>
+          {preview ? "Example estimate" : "Your estimate"}
         </T>
-        <T style={[s.bold, { marginTop: 10 }]}>Your biological age is</T>
-        <T style={s.big}>{prediction.predicted_biological_age.toFixed(1)}</T>
-        <T>{signed(prediction.gap)} years vs your real age</T>
+        <View style={{ flexDirection: "row", alignItems: "flex-end" }}>
+          <T style={s.big}>{prediction.predicted_biological_age.toFixed(1)}</T>
+          <T style={{ color: c.muted, marginBottom: 16, marginLeft: 8 }}>
+            years
+          </T>
+        </View>
+        <T style={s.bold}>
+          {signed(prediction.gap)} years vs your actual age of{" "}
+          {prediction.chronological_age}
+        </T>
+        <View style={{ marginTop: 10 }}>
+          <AgeRuler
+            chronological={prediction.chronological_age}
+            biological={prediction.predicted_biological_age}
+            ink={c.text}
+            faint={c.muted}
+            younger={c.blue + "66"}
+            older={c.orange + "66"}
+          />
+        </View>
       </Card>
       <Title>What this means</Title>
       <Card>
@@ -81,8 +126,8 @@ export function Results({
       </Card>
       <Title>Contributing factors</Title>
       <T style={[s.small, { color: c.muted, marginBottom: 12 }]}>
-        Orange raises the estimate; blue lowers it. These are model
-        associations, not causes.
+        Bars to the left lower the estimate (blue). Bars to the right raise it
+        (orange). These are model associations, not causes.
       </T>
       {biomarkers.length > 0 && (
         <Card>

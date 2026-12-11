@@ -10,10 +10,11 @@ import {
   Section,
   RequestData,
   Analysis,
-  demoRequest,
   fieldLabel,
 } from "./model";
 import { analyze } from "./api";
+import { EdgeGlow } from "./Glass";
+import { estimateLocally } from "./localEstimate";
 const sections: Section[] = ["biomarker", "activity", "sleep"];
 const labels = {
   biomarker: "Biomarkers",
@@ -31,7 +32,7 @@ export function DataForm({
   initial: RequestData | null;
   age: string;
   baseUrl: string;
-  onSave: (req: RequestData, result: Analysis) => void;
+  onSave: (req: RequestData, result: Analysis, demo?: boolean) => void;
   onCancel: () => void;
   onStepChange?: () => void;
 }) {
@@ -43,6 +44,7 @@ export function DataForm({
       mounted.current = false;
     };
   }, []);
+  const [offline, setOffline] = useState(false);
   const [ageText, setAge] = useState(initial ? String(initial.age) : age);
   const [draft, setDraft] = useState(initial ? requestToDraft(initial) : {});
   const [enabled, setEnabled] = useState<Section[]>(
@@ -76,15 +78,31 @@ export function DataForm({
   }
   async function submit() {
     setError("");
+    setOffline(false);
     try {
       const req = buildRequest(ageText, enabled, draft);
       setBusy(true);
-      const result = await analyze(baseUrl, req);
-      if (mounted.current) onSave(req, result);
+      try {
+        const result = await analyze(baseUrl, req);
+        if (mounted.current) onSave(req, result);
+      } catch (e) {
+        if (mounted.current) {
+          setError((e as Error).message);
+          setOffline(/Cannot reach|timed out/.test((e as Error).message));
+        }
+      }
     } catch (e) {
       if (mounted.current) setError((e as Error).message);
     } finally {
       if (mounted.current) setBusy(false);
+    }
+  }
+  function useDemo() {
+    try {
+      const req = buildRequest(ageText, enabled, draft);
+      onSave(req, estimateLocally(req), true);
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
   return (
@@ -111,7 +129,7 @@ export function DataForm({
           style={{
             fontSize: 24,
             lineHeight: 32,
-            fontFamily: "Inter_700Bold",
+            fontFamily: "SpaceMono_700Bold",
             marginTop: 12,
             marginBottom: 10,
           }}
@@ -199,20 +217,6 @@ export function DataForm({
         )}
         {step === 1 && (
           <>
-            <Button
-              secondary
-              label="Fill sample values"
-              onPress={() => {
-                setAge(String(demoRequest.age));
-                setDraft(requestToDraft(demoRequest));
-                setEnabled(sections);
-                setActive("biomarker");
-                setError("");
-              }}
-            />
-            <T style={[s.small, { color: c.muted, marginBottom: 12 }]}>
-              Loads the example age and all three data sources.
-            </T>
             <View
               style={{
                 flexDirection: "row",
@@ -230,20 +234,18 @@ export function DataForm({
                     setActive(section);
                     setError("");
                   }}
-                  style={{
-                    padding: 12,
-                    borderRadius: 24,
-                    backgroundColor: active === section ? c.purple : c.card,
-                  }}
+                  style={{ borderRadius: 24 }}
                 >
-                  <T
-                    style={{
-                      color: active === section ? c.buttonText : c.text,
-                      fontSize: 12,
-                    }}
+                  <EdgeGlow
+                    color={c.purple}
+                    radius={24}
+                    strength={active === section ? 1 : 0.2}
+                    style={{ paddingVertical: 12, paddingHorizontal: 16 }}
                   >
-                    {labels[section]}
-                  </T>
+                    <T style={{ color: active === section ? "#fff" : c.muted, fontSize: 12 }}>
+                      {labels[section]}
+                    </T>
+                  </EdgeGlow>
                 </Pressable>
               ))}
             </View>
@@ -372,8 +374,7 @@ export function DataForm({
               </Card>
             ))}
             <T style={{ fontSize: 12, color: c.muted, marginBottom: 16 }}>
-              These entries will be sent to your configured analysis API. They
-              remain in app memory for this session.
+              Your entries are sent to the analysis API and stay in app memory for this session.
             </T>
           </>
         )}
@@ -384,6 +385,9 @@ export function DataForm({
             {error}
           </T>
         </Card>
+      )}
+      {offline && (
+        <Button secondary label="Use demo estimate instead" onPress={useDemo} />
       )}
       {busy && <ActivityIndicator color={c.purple} />}
       <Button

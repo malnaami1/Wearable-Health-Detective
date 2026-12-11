@@ -1,9 +1,19 @@
 import { router, usePathname, Slot } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { Dashboard } from "./src/Dashboard";
 import { Motion } from "./src/Motion";
+import { ExpandOverlay, ExpandRect } from "./src/Expand";
+import { Orbit, OrbitHandle, Rect } from "./src/Orbit";
+import { MetricDetail } from "./src/MetricDetail";
+import { Roadmap, HabitOpen } from "./src/Roadmap";
+import { HabitDetail } from "./src/HabitDetail";
+import { Metric, MetricKey, buildMetrics, greeting } from "./src/metrics";
+import { Glass } from "./src/Glass";
+import { Intro, LOGO_H, LOGO_W } from "./src/Intro";
+import { Reveal } from "./src/Reveal";
+import { PixelIcon, PixelIconName } from "./src/PixelIcon";
 import React, { useState, useRef } from "react";
 import {
+  Animated,
+  Image,
   View,
   ScrollView,
   Pressable,
@@ -13,17 +23,12 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import { LinearGradient } from "expo-linear-gradient";
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import {
-  useFonts,
-  Inter_400Regular,
-  Inter_600SemiBold,
-  Inter_700Bold,
-} from "@expo-google-fonts/inter";
+import { useFonts, SpaceMono_400Regular, SpaceMono_700Bold } from "@expo-google-fonts/space-mono";
+import { GeistPixel_400Regular } from "@expo-google-fonts/geist-pixel";
 import { themes } from "./src/theme";
 import {
   ThemeContext,
@@ -33,42 +38,35 @@ import {
   Button,
   Link,
   Field,
-  Bars,
   s,
   useTheme,
 } from "./src/ui";
 import { DataForm } from "./src/DataForm";
 import { Results } from "./src/Results";
-import { Habits } from "./src/Habits";
 import { useHabits } from "./src/useHabits";
 import {
   Analysis,
   RequestData,
-  demoAnalysis,
-  demoRequest,
-  fields,
 } from "./src/model";
 
 type Screen =
   | "login"
   | "signup"
   | "summary"
-  | "activity"
-  | "markers"
   | "profile"
   | "editProfile"
   | "entry"
   | "factors"
   | "about"
-  | "habits";
-const tabs = ["summary", "activity", "markers", "habits"] as const;
-const days = ["M", "T", "W", "T", "F", "S", "S"];
+  | "habits"
+  | "welcome";
+const tabs = ["summary", "habits", "profile"] as const;
 export default function App() {
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(true);
   const [loaded, error] = useFonts({
-    Inter_400Regular,
-    Inter_600SemiBold,
-    Inter_700Bold,
+    SpaceMono_400Regular,
+    SpaceMono_700Bold,
+    GeistPixel_400Regular,
   });
   if (!loaded && !error)
     return (
@@ -100,60 +98,71 @@ function MobileApp({
     [
       "signup",
       "summary",
-      "activity",
-      "markers",
       "habits",
       "profile",
       "editProfile",
       "entry",
       "factors",
       "about",
+      "welcome",
     ].includes(route)
       ? route
       : "login"
   ) as Screen;
   const [preview, setPreview] = useState(false);
+  const [introDone, setIntroDone] = useState(true);
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [notice, setNotice] = useState("");
+  const [expanding, setExpanding] = useState<{
+    rect: ExpandRect;
+    target: Screen;
+  } | null>(null);
+  const orbit = useRef<OrbitHandle | null>(null);
+  const [zoom] = useState(() => new Animated.Value(0));
+  const [metricOpen, setMetricOpen] = useState<{
+    key: MetricKey;
+    source: Rect | null;
+  } | null>(null);
+  const [focusKey, setFocusKey] = useState<MetricKey | null>(null);
+  const [habitOpen, setHabitOpen] = useState<HabitOpen | null>(null);
   const [apiUrl, setApiUrl] = useState(
     process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000",
   );
   const [request, setRequest] = useState<RequestData | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
-  const [updatedAt, setUpdatedAt] = useState("");
   const habitStore = useHabits(preview);
-  const [history, setHistory] = useState<{ age: number; date: string }[]>([]);
   const [editName, setEditName] = useState("");
   const [editAge, setEditAge] = useState("");
   function go(next: Screen) {
     setNotice("");
     router.replace((next === "login" ? "/" : `/${next}`) as any);
   }
+  function expandTo(target: Screen, rect: ExpandRect) {
+    setExpanding({ rect, target });
+  }
   function startDemo() {
-    setPreview(true);
+    setPreview(false);
     setPassword("");
     setAnalysis(null);
     setRequest(null);
-    setHistory([]);
-    go("summary");
+    setIntroDone(false);
+    go("welcome");
   }
   function startFresh() {
     setPreview(false);
     setPassword("");
     setAnalysis(null);
     setRequest(null);
-    setHistory([]);
     go("summary");
   }
   function endSession() {
     setPreview(false);
     setAnalysis(null);
     setRequest(null);
-    setHistory([]);
     habitStore.clear();
     setName("");
     setAge("");
@@ -161,75 +170,47 @@ function MobileApp({
     setPassword("");
     go("login");
   }
-  const data = preview ? demoRequest : request;
-  const currentAnalysis = preview ? demoAnalysis : analysis;
+  const data = request;
+  const currentAnalysis = analysis;
   const prediction = currentAnalysis?.prediction ?? null;
-  const auth = screen === "login" || screen === "signup";
-  const fullGradient = auth || screen === "profile" || screen === "editProfile";
+  const metrics: Metric[] = buildMetrics(data, prediction);
+  const recommendations = currentAnalysis?.recommendations ?? [];
+  const habitRecs = habitStore.recommendations;
+  function openMetric(key: MetricKey, source: Rect | null) {
+    setFocusKey(key);
+    setMetricOpen({ key, source });
+  }
+  const auth = screen === "login" || screen === "signup" || screen === "welcome";
   const main = tabs.includes(screen as (typeof tabs)[number]);
   const title: Record<Screen, string> = {
     login: "Welcome back",
     signup: "Create account",
-    summary: "Summary",
-    activity: "Activity patterns",
-    markers: "Biomarkers",
+    summary: "Home",
     profile: "Profile",
     editProfile: "Edit profile",
     entry: "Your health data",
     factors: "Contributing factors",
     about: "About the estimate",
     habits: "Habits",
+    welcome: "Welcome",
   };
   const subtitle: Partial<Record<Screen, string>> = {
-    login: "See your health trends in one place.",
-    signup: "Start with the basics. You can add health data later.",
-    activity: "Understand your movement trends",
-    markers: "The measurements behind your estimate",
-    profile: "Your profile and data",
-    entry: "Use the measurements you have",
-    factors: "How each input relates to your estimate",
-    habits: "Small steps, one day at a time",
   };
   const muted = { color: c.muted };
-  const colors = dark
-    ? ["#bdaef5", "#f4bd98", "#a7cff2"]
-    : ["#bda8e4", "#e8ad8a", "#8fbede", "#e7a8c4"];
+  const logoSource = dark
+    ? require("./assets/vitae-logo-light.png")
+    : require("./assets/vitae-logo.png");
   const authInfo = () =>
     setNotice(
-      "Account sign-in is not connected yet. Use Preview the app to explore, or Continue without an account to enter data. Passwords are never saved or sent.",
+      "Account sign-in is not connected yet. Use Get started to try the app, or Continue without an account to enter data. Passwords are never saved or sent.",
     );
-  function formSaved(req: RequestData, result: Analysis) {
-    const p = result.prediction;
+  function formSaved(req: RequestData, result: Analysis, demo = false) {
+    setPreview(demo);
     habitStore.updateRecommendations(result.recommendations);
-    setUpdatedAt(
-      new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
-    );
-    setPreview(false);
     setRequest(req);
     setAnalysis(result);
     setAge(String(req.age));
-    setHistory((h) =>
-      [
-        ...h,
-        {
-          age: p.predicted_biological_age,
-          date: new Date().toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        },
-      ].slice(-7),
-    );
     go("summary");
-  }
-  function detailLink() {
-    return (
-      <Link
-        label="Explore contributing factors"
-        onPress={() => go("factors")}
-        color={c.blue}
-      />
-    );
   }
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
@@ -243,20 +224,6 @@ function MobileApp({
           backgroundColor: c.bg,
         }}
       >
-        <LinearGradient
-          pointerEvents="none"
-          colors={c.gradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: fullGradient ? "100%" : 300,
-            opacity: dark ? 0.5 : 0.35,
-          }}
-        />
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -273,50 +240,35 @@ function MobileApp({
             <Motion identity={screen}>
               <View style={s.section}>
                 {screen === "summary" ? (
-                  <View style={{ paddingTop: 22, marginBottom: 24 }}>
-                    <View style={s.row}>
-                      <View style={{ flex: 1 }}>
-                        <T
-                          style={{
-                            fontSize: 10,
-                            letterSpacing: 2,
-                            color: c.purple,
-                            fontFamily: "Inter_600SemiBold",
-                          }}
-                        >
-                          WEARABLE HEALTH DETECTIVE
-                        </T>
-                        <T style={[s.heading, { marginTop: 12, fontSize: 32 }]}>
-                          A little more you.
-                        </T>
-                        <T style={{ color: c.muted, marginTop: 6 }}>
-                          Your health, in perspective.
-                        </T>
-                      </View>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Open profile"
-                        onPress={() => go("profile")}
-                        style={{
-                          width: 46,
-                          height: 46,
-                          borderRadius: 23,
-                          backgroundColor: c.card,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          borderWidth: 1,
-                          borderColor: c.border,
-                        }}
+                  <View style={{ paddingTop: 8, marginBottom: 8 }}>
+                    <Image
+                      accessibilityLabel="Vitae"
+                      source={logoSource}
+                      resizeMode="contain"
+                      style={{ width: LOGO_W, height: LOGO_H, marginBottom: 14 }}
+                    />
+                    <T
+                      accessibilityRole="header"
+                      style={[s.heading, { fontSize: 32, lineHeight: 42 }]}
+                    >
+                      Good{" "}
+                      <T
+                        style={[
+                          s.heading,
+                          {
+                            fontSize: 32,
+                            lineHeight: 42,
+                            textDecorationLine: "underline",
+                            textDecorationColor: c.purple,
+                          },
+                        ]}
                       >
-                        <Ionicons
-                          name="person-outline"
-                          size={21}
-                          color={c.purple}
-                        />
-                      </Pressable>
-                    </View>
+                        {greeting(new Date())}
+                      </T>
+                      {name.trim() ? `, ${name.trim().split(" ")[0]}!` : "!"}
+                    </T>
                   </View>
-                ) : (
+                ) : screen === "welcome" ? null : (
                   <View
                     style={{
                       paddingTop: screen === "login" ? 38 : 8,
@@ -327,39 +279,22 @@ function MobileApp({
                       <Link
                         label="‹  Back"
                         onPress={() =>
-                          go(screen === "signup" ? "login" : "summary")
+                          go(screen === "signup" ? "login" : screen === "editProfile" ? "profile" : "summary")
                         }
                       />
                     )}
                     {screen === "login" && (
-                      <View style={{ marginBottom: 36 }}>
-                        <View
-                          style={{
-                            width: 64,
-                            height: 64,
-                            borderRadius: 22,
-                            backgroundColor: c.purple,
-                            alignItems: "center",
-                            justifyContent: "center",
-                            marginBottom: 20,
-                          }}
-                        >
-                          <Ionicons
-                            name="pulse"
-                            size={34}
-                            color={c.buttonText}
-                          />
-                        </View>
-                        <T
-                          style={{
-                            color: c.purple,
-                            fontSize: 11,
-                            letterSpacing: 2,
-                            fontFamily: "Inter_600SemiBold",
-                          }}
-                        >
-                          WEARABLE HEALTH DETECTIVE
-                        </T>
+                      <View style={{ marginBottom: 28 }}>
+                        <Image
+                          accessibilityLabel="Vitae"
+                          source={
+                            dark
+                              ? require("./assets/vitae-logo-light.png")
+                              : require("./assets/vitae-logo.png")
+                          }
+                          resizeMode="contain"
+                          style={{ width: 210, height: 75 }}
+                        />
                       </View>
                     )}
                     <T
@@ -367,6 +302,11 @@ function MobileApp({
                       style={[
                         s.heading,
                         auth && { fontSize: 36, lineHeight: 44 },
+                        screen === "login" && {
+                          fontFamily: "SpaceMono_700Bold",
+                          fontSize: 26,
+                          lineHeight: 34,
+                        },
                       ]}
                     >
                       {screen === "login"
@@ -382,19 +322,6 @@ function MobileApp({
                 )}
                 {screen === "login" && (
                   <View style={{ paddingTop: 4 }}>
-                    <Button label="Preview the app" onPress={startDemo} />
-                    <Link label="Start with my own data" onPress={startFresh} />
-                    <T
-                      style={{
-                        color: c.muted,
-                        fontSize: 10,
-                        letterSpacing: 2,
-                        marginTop: 24,
-                        marginBottom: 20,
-                      }}
-                    >
-                      ACCOUNT SCREEN PREVIEW
-                    </T>
                     <Field
                       label="Email"
                       placeholder="name@example.com"
@@ -425,17 +352,10 @@ function MobileApp({
                         onPress={() => go("signup")}
                       />
                     </View>
-                    <T style={[s.small, muted]}>
-                      Frontend preview · Account services are not connected.
-                    </T>
                     <Button
-                      label="Preview the app"
+                      label="Get started"
                       secondary
                       onPress={startDemo}
-                    />
-                    <Link
-                      label="Continue without an account"
-                      onPress={startFresh}
                     />
                   </View>
                 )}
@@ -500,186 +420,76 @@ function MobileApp({
                 )}
                 {screen === "summary" && (
                   <>
-                    <Dashboard
+                    <Orbit
+                      metrics={metrics}
                       prediction={prediction}
-                      data={data}
                       preview={preview}
-                      onOpen={go}
+                      zoom={zoom}
+                      focusKey={focusKey}
+                      handle={orbit}
+                      onMetric={openMetric}
+                      onCenter={(rect) =>
+                        rect ? expandTo("factors", rect) : go("factors")
+                      }
                     />
-                    <Card>
-                      <T style={s.bold}>Your habits</T>
-                      <Link
-                        label="See your habits"
-                        onPress={() => go("habits")}
-                      />
-                    </Card>
-                    {preview ? (
+                    {recommendations.length > 0 && (
                       <>
-                        <T style={[s.small, muted]}>
-                          Preview mode · All values and charts are illustrative.
-                        </T>
-                        <Link label="Use my own data" onPress={startFresh} />
-                      </>
-                    ) : (
-                      <>
-                        <Button
-                          label={
-                            analysis ? "Update health data" : "Add health data"
-                          }
-                          onPress={() => go("entry")}
-                        />
-                        {history.length > 0 && (
-                          <>
-                            <Title>Estimates this session</Title>
-                            <Card>
-                              <Bars
-                                values={history.map((h) => h.age)}
-                                labels={history.map((h) => h.date)}
-                                colors={colors}
-                              />
-                              <T style={[s.small, muted]}>
-                                Biological age in years · {history.length}{" "}
-                                calculation{history.length === 1 ? "" : "s"}
-                              </T>
-                            </Card>
-                          </>
-                        )}
-                      </>
-                    )}
-                  </>
-                )}
-                {screen === "activity" && (
-                  <>
-                    <Card
-                      style={{ backgroundColor: c.activity, minHeight: 215 }}
-                    >
-                      <T style={[s.small, muted]}>AVERAGE DAILY ACTIVITY</T>
-                      <T style={s.big}>
-                        {data?.activity?.avg_daily_activity ?? "—"}
-                      </T>
-                      <T style={muted}>
-                        MIMS per valid minute {preview ? "· example" : ""}
-                      </T>
-                      {preview ? (
-                        <View
-                          style={{
-                            height: 10,
-                            borderRadius: 5,
-                            backgroundColor: c.border,
-                            marginVertical: 22,
-                          }}
-                        >
-                          <View
-                            style={{
-                              height: 10,
-                              width: "72%",
-                              borderRadius: 5,
-                              backgroundColor: c.orange,
-                            }}
-                          />
-                        </View>
-                      ) : (
-                        <View style={s.gap} />
-                      )}
-                      <T style={[muted, s.small]}>
-                        {data?.activity
-                          ? `${data.activity.avg_active_minutes} active minutes per day`
-                          : "No activity measurements entered yet."}
-                      </T>
-                    </Card>
-                    <Title>Activity over time</Title>
-                    <Card style={{ minHeight: 220 }}>
-                      <T style={s.bold}>
-                        {preview ? "Last 7 days · example" : "Daily history"}
-                      </T>
-                      {preview ? (
-                        <Bars
-                          values={[80, 100, 67, 114, 91, 128, 104]}
-                          colors={colors}
-                          labels={days}
-                        />
-                      ) : (
-                        <T style={[muted, { marginTop: 30 }]}>
-                          Daily history is not available yet. The current API
-                          accepts summary measurements, not individual days or
-                          step counts.
-                        </T>
-                      )}
-                    </Card>
-                    <Title>What this means</Title>
-                    <Card>
-                      <T style={s.bold}>
-                        Activity is one input to your age estimate.
-                      </T>
-                      <T style={[s.small, muted, { marginVertical: 12 }]}>
-                        See how the available measurements contribute.
-                      </T>
-                      {detailLink()}
-                    </Card>
-                    <Card>
-                      <T style={s.bold}>Sleep summary</T>
-                      <T style={[s.number, { marginTop: 10 }]}>
-                        {data?.sleep
-                          ? (data.sleep.mean_sleep_min / 60).toFixed(1)
-                          : "—"}{" "}
-                        <T style={muted}>hours</T>
-                      </T>
-                      <T style={[s.small, muted]}>
-                        {data?.sleep
-                          ? `Range: ${data.sleep.min_sleep_min}–${data.sleep.max_sleep_min} minutes`
-                          : "No sleep data entered."}
-                      </T>
-                    </Card>
-                    <Button
-                      label="Update health data"
-                      onPress={() => go("entry")}
-                    />
-                  </>
-                )}
-                {screen === "markers" && (
-                  <>
-                    <Title>Recent measurements</Title>
-                    {!data?.biomarker && (
-                      <Card>
-                        <T>No biomarkers entered yet.</T>
-                      </Card>
-                    )}
-                    {fields.biomarker
-                      .filter((f) => data?.biomarker?.[f.key] !== undefined)
-                      .map((f) => {
-                        const value = data?.biomarker?.[f.key];
-                        return (
-                          <Card key={f.key} style={{ minHeight: 98 }}>
-                            <T style={muted}>{f.label}</T>
+                        <Title>Suggested for you</Title>
+                        {recommendations.slice(0, 3).map((r) => (
+                          <Card key={r.title}>
                             <View style={s.row}>
-                              <T style={s.number}>
-                                {f.choices && value !== undefined
-                                  ? f.choices[value - 1]
-                                  : value}
-                              </T>
-                              <T style={[muted, s.small]}>{f.unit}</T>
+                              <T style={[s.bold, { flex: 1 }]}>{r.title}</T>
+                              <T style={{ color: c.purple, fontSize: 11 }}>{r.frequency}</T>
                             </View>
                           </Card>
-                        );
-                      })}
-                    <View style={s.gap} />
-                    <Card>
-                      <T style={s.bold}>How these relate to your estimate</T>
-                      <T style={[muted, s.small, { marginVertical: 18 }]}>
-                        The model uses the supported measurements you provide.
-                        Measurements are shown only when provided.
+                        ))}
+                      </>
+                    )}
+                    {preview && (
+                      <T style={[s.small, muted, { textAlign: "center" }]}>
+                        Demo estimate · backend not connected
                       </T>
-                      {detailLink()}
-                    </Card>
+                    )}
                     <Button
-                      label="Update health data"
+                      label={analysis ? "Update health data" : "Add health data"}
                       onPress={() => go("entry")}
                     />
                   </>
+                )}
+                {screen === "welcome" && (
+                  <View style={{ paddingTop: 8 }}>
+                    <Image
+                      accessibilityLabel="Vitae"
+                      source={logoSource}
+                      resizeMode="contain"
+                      style={{ width: LOGO_W, height: LOGO_H }}
+                    />
+                    {introDone && (
+                      <Reveal>
+                        <T
+                          accessibilityRole="header"
+                          style={[s.heading, { fontSize: 36, lineHeight: 44, marginTop: 56 }]}
+                        >
+                          Welcome to Vitae
+                        </T>
+                        <T style={{ fontSize: 15, lineHeight: 23, marginTop: 12, marginBottom: 28 }}>
+                          Are you ready to turn back your biological clock?
+                        </T>
+                        <Field
+                          label="What should we call you?"
+                          value={name}
+                          onChangeText={setName}
+                          autoCapitalize="words"
+                          autoComplete="given-name"
+                        />
+                        <Button label="I'm ready" onPress={() => go("entry")} />
+                      </Reveal>
+                    )}
+                  </View>
                 )}
                 {screen === "entry" && (
                   <DataForm
-                    initial={preview ? null : request}
+                    initial={request}
                     age={age}
                     baseUrl={apiUrl}
                     onStepChange={() =>
@@ -703,18 +513,13 @@ function MobileApp({
                   </>
                 )}
                 {screen === "habits" && (
-                  <Habits
-                    recommendations={
-                      preview
-                        ? demoAnalysis.recommendations
-                        : habitStore.recommendations
-                    }
+                  <Roadmap
+                    recommendations={habitRecs}
                     progress={habitStore.progress}
-                    prediction={prediction}
-                    updatedAt={preview ? "7:24 PM" : updatedAt}
+                    metrics={metrics}
                     ready={preview || habitStore.ready}
                     storageError={!preview && habitStore.storageError}
-                    onToggle={habitStore.toggle}
+                    onOpen={setHabitOpen}
                     onEdit={() => go("entry")}
                   />
                 )}
@@ -722,33 +527,35 @@ function MobileApp({
                   <>
                     <Card>
                       <View style={s.row}>
-                        <View
+                        <Glass
+                          color={c.purple}
+                          radius={29}
                           style={{
                             width: 58,
                             height: 58,
-                            borderRadius: 29,
-                            backgroundColor: c.purple,
                             alignItems: "center",
                             justifyContent: "center",
                           }}
                         >
-                          <T style={{ fontSize: 27, color: c.buttonText }}>
-                            {(name || "M")[0].toUpperCase()}
+                          <T
+                            style={{
+                              fontFamily: "GeistPixel_400Regular",
+                              fontSize: 28,
+                              lineHeight: 34,
+                              color: "#fff",
+                            }}
+                          >
+                            {(name || "G")[0].toUpperCase()}
                           </T>
-                        </View>
+                        </Glass>
                         <View style={{ flex: 1 }}>
                           <T
                             style={{
-                              fontFamily: "Inter_700Bold",
+                              fontFamily: "SpaceMono_700Bold",
                               fontSize: 22,
                             }}
                           >
-                            {name || (preview ? "Manaar" : "Guest")}
-                          </T>
-                          <T style={[s.small, muted]}>
-                            {preview
-                              ? "Preview profile"
-                              : "Session profile · not an account"}
+                            {name || "Guest"}
                           </T>
                           <Link
                             label="Edit profile"
@@ -761,16 +568,13 @@ function MobileApp({
                         </View>
                       </View>
                     </Card>
-                    <Title>Health data</Title>
+                    <Title>Your data</Title>
                     <Card>
                       <Link
-                        label="Activity patterns"
+                        label="Activity"
                         color={c.blue}
-                        onPress={() => go("activity")}
+                        onPress={() => openMetric("activity", null)}
                       />
-                      <T style={[s.small, muted]}>
-                        Manual summaries · wearable connection not added
-                      </T>
                       <View
                         style={{
                           height: 1,
@@ -781,12 +585,8 @@ function MobileApp({
                       <Link
                         label="Biomarkers"
                         color={c.orange}
-                        onPress={() => go("markers")}
+                        onPress={() => openMetric("pressure", null)}
                       />
-                      <T style={[s.small, muted]}>
-                        BMI, blood pressure, glucose and other laboratory
-                        measurements
-                      </T>
                     </Card>
                     <Title>Preferences</Title>
                     <Card>
@@ -822,10 +622,6 @@ function MobileApp({
                         autoCorrect={false}
                         keyboardType="url"
                       />
-                      <T style={[s.small, muted]}>
-                        For the laptop demo, use http://localhost:8000. This
-                        address applies immediately to your next prediction.
-                      </T>
                     </Card>
                     <Link
                       label="End session and clear data"
@@ -869,8 +665,7 @@ function MobileApp({
                         if (editAge !== age) {
                           setAge(editAge);
                           setAnalysis(null);
-                          setHistory([]);
-                          setPreview(false);
+                                                setPreview(false);
                           if (request)
                             setRequest({ ...request, age: Number(editAge) });
                         }
@@ -929,7 +724,7 @@ function MobileApp({
             {tabs.map((tab, i) => {
               const color =
                 screen === tab
-                  ? [c.purple, c.orange, c.blue, c.purple][i]
+                  ? [c.purple, c.orange, c.blue][i]
                   : c.muted;
               return (
                 <Pressable
@@ -954,35 +749,68 @@ function MobileApp({
                       borderRadius: 18,
                     }}
                   >
-                    <Ionicons
-                      name={
-                        (
-                          [
-                            "grid-outline",
-                            "walk-outline",
-                            "pulse-outline",
-                            "checkbox-outline",
-                          ] as const
-                        )[i]
-                      }
+                    <PixelIcon
+                      name={(["home", "habits", "profile"] as PixelIconName[])[i]}
                       color={color}
-                      size={22}
+                      size={26}
                     />
                   </View>
                   <T style={{ fontSize: 11, color }}>
-                    {tab === "summary"
-                      ? "Summary"
-                      : tab === "activity"
-                        ? "Activity"
-                        : tab === "markers"
-                          ? "Markers"
-                          : "Habits"}
+                    {tab === "summary" ? "Home" : tab === "habits" ? "Habits" : "Profile"}
                   </T>
                 </Pressable>
               );
             })}
           </View>
         )}
+        {screen === "welcome" && !introDone && (
+          <Intro
+            finalLeft={20}
+            finalTop={Math.max(inset.top, 24) + 8}
+            onDone={() => setIntroDone(true)}
+          />
+        )}
+        {metricOpen && (
+          <MetricDetail
+            metrics={metrics}
+            startKey={metricOpen.key}
+            source={metricOpen.source}
+            recommendations={recommendations}
+            zoom={zoom}
+            orbit={orbit}
+            onIndexChange={setFocusKey}
+            onAdd={() => {
+              setMetricOpen(null);
+              zoom.setValue(0);
+              go("entry");
+            }}
+            onClosed={() => setMetricOpen(null)}
+          />
+        )}
+        {habitOpen &&
+          (() => {
+            const rec = habitRecs.find((r) => r.title === habitOpen.title);
+            if (!rec) return null;
+            return (
+              <HabitDetail
+                open={habitOpen}
+                rec={rec}
+                progress={habitStore.progress[rec.title]}
+                metrics={metrics}
+                ready={preview || habitStore.ready}
+                onToggle={() => habitStore.toggle(rec.title)}
+                onClosed={() => setHabitOpen(null)}
+              />
+            );
+          })()}
+        <ExpandOverlay
+          rect={expanding?.rect ?? null}
+          bg={c.bg}
+          onCovered={() => {
+            if (expanding) go(expanding.target);
+          }}
+          onDone={() => setExpanding(null)}
+        />
       </View>
     </View>
   );

@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState } from "react";
+import { EdgeGlow } from "./Glass";
+import React, { createContext, useContext, useRef, useState } from "react";
 import {
   Text,
   View,
@@ -10,6 +11,8 @@ import {
   ViewStyle,
 } from "react-native";
 import { themes, Theme } from "./theme";
+import { ExpandRect, measureRect } from "./Expand";
+import { useTween } from "./useTween";
 export const ThemeContext = createContext<Theme>(themes.light);
 export const useTheme = () => useContext(ThemeContext);
 export function T({ style, ...props }: TextProps) {
@@ -20,7 +23,7 @@ export function T({ style, ...props }: TextProps) {
       style={[
         {
           color: c.text,
-          fontFamily: "Inter_400Regular",
+          fontFamily: "SpaceMono_400Regular",
           fontSize: 14,
           lineHeight: 21,
         },
@@ -34,7 +37,7 @@ export function Title({ children }: { children: React.ReactNode }) {
     <T
       accessibilityRole="header"
       style={{
-        fontFamily: "Inter_700Bold",
+        fontFamily: "GeistPixel_400Regular",
         fontSize: 22,
         lineHeight: 30,
         marginTop: 22,
@@ -49,14 +52,17 @@ export function Card({
   children,
   style,
   onPress,
+  onExpand,
   label,
 }: {
   children: React.ReactNode;
   style?: ViewStyle;
   onPress?: () => void;
+  onExpand?: (rect: ExpandRect) => void;
   label?: string;
 }) {
   const c = useTheme();
+  const ref = useRef<React.ElementRef<typeof View>>(null);
   const styles = [
     {
       backgroundColor: c.card,
@@ -72,11 +78,28 @@ export function Card({
     },
     style,
   ];
-  return onPress ? (
+  const flat = StyleSheet.flatten(styles) as ViewStyle;
+  const press = () => {
+    if (!onExpand) {
+      onPress?.();
+      return;
+    }
+    measureRect(
+      ref.current,
+      {
+        radius: typeof flat.borderRadius === "number" ? flat.borderRadius : 24,
+        color: String(flat.backgroundColor ?? c.card),
+      },
+      onExpand,
+      onPress,
+    );
+  };
+  return onPress || onExpand ? (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={onPress}
+      onPress={press}
       style={({ pressed }) => [
         ...styles,
         {
@@ -103,6 +126,7 @@ export function Button({
   disabled?: boolean;
 }) {
   const c = useTheme();
+  const color = secondary ? c.blue : c.purple;
   return (
     <Pressable
       accessibilityRole="button"
@@ -110,29 +134,22 @@ export function Button({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
-        minHeight: 56,
-        borderRadius: 18,
-        justifyContent: "center",
-        alignItems: "center",
-        padding: 12,
+        alignSelf: "center",
+        minWidth: 200,
         marginVertical: 6,
-        backgroundColor: secondary ? c.card : c.purple,
-        borderWidth: secondary ? 1 : 0,
-        borderColor: c.border,
-        opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
-        transform: [{ scale: pressed ? 0.98 : 1 }],
+        opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
+        transform: [{ scale: pressed ? 0.97 : 1 }],
       })}
     >
-      <T
-        style={{
-          fontFamily: "Inter_600SemiBold",
-          color: secondary ? c.purple : c.buttonText,
-          textAlign: "center",
-          fontSize: 16,
-        }}
+      <EdgeGlow
+        color={color}
+        radius={14}
+        style={{ minHeight: 44, justifyContent: "center", alignItems: "center", paddingVertical: 10, paddingHorizontal: 26 }}
       >
-        {label}
-      </T>
+        <T style={{ fontFamily: "SpaceMono_700Bold", color: "#fff", textAlign: "center", fontSize: 13 }}>
+          {label}
+        </T>
+      </EdgeGlow>
     </Pressable>
   );
 }
@@ -155,7 +172,7 @@ export function Link({
       <T
         style={{
           color: color ?? c.purple,
-          fontFamily: "Inter_600SemiBold",
+          fontFamily: "SpaceMono_700Bold",
           fontSize: 13,
         }}
       >
@@ -169,7 +186,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={{ marginBottom: 18 }}>
-      <T style={{ fontFamily: "Inter_600SemiBold", marginBottom: 8 }}>
+      <T style={{ fontFamily: "SpaceMono_700Bold", marginBottom: 8 }}>
         {label}
       </T>
       <TextInput
@@ -193,7 +210,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
             borderRadius: 14,
             minHeight: 56,
             padding: 16,
-            fontFamily: "Inter_400Regular",
+            fontFamily: "SpaceMono_400Regular",
             fontSize: 15,
           },
           props.style,
@@ -201,6 +218,37 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
       />
     </View>
   );
+}
+function GrowBar({
+  height,
+  width,
+  color,
+  index,
+}: {
+  height: number;
+  width: number;
+  color: string;
+  index: number;
+}) {
+  const h = useTween(height, { duration: 650, delay: 250 + index * 60 });
+  return (
+    <View
+      style={{ height: Math.max(2, h), width, borderRadius: 6, backgroundColor: color }}
+    />
+  );
+}
+/** A fill whose width eases out to `pct` percent of its parent. */
+export function Grow({
+  pct,
+  index = 0,
+  style,
+}: {
+  pct: number;
+  index?: number;
+  style: ViewStyle;
+}) {
+  const t = useTween(pct, { duration: 700, delay: 350 + index * 80 });
+  return <View style={[style, { width: `${t}%` }]} />;
 }
 export function Bars({
   values,
@@ -235,13 +283,11 @@ export function Bars({
           key={i}
           style={{ flex: mini ? undefined : 1, alignItems: "center", gap: 12 }}
         >
-          <View
-            style={{
-              height: Math.max(2, (v / max) * (mini ? 60 : 128)),
-              width: mini ? 10 : 20,
-              borderRadius: 6,
-              backgroundColor: colors[i % colors.length],
-            }}
+          <GrowBar
+            index={i}
+            height={Math.max(2, (v / max) * (mini ? 60 : 128))}
+            width={mini ? 10 : 20}
+            color={colors[i % colors.length]}
           />
           {labels && (
             <T style={{ color: c.muted, fontSize: 10 }}>{labels[i]}</T>
@@ -258,11 +304,11 @@ export const s = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
-  big: { fontFamily: "Inter_700Bold", fontSize: 58, lineHeight: 72 },
-  number: { fontFamily: "Inter_700Bold", fontSize: 34, lineHeight: 44 },
-  heading: { fontFamily: "Inter_700Bold", fontSize: 31, lineHeight: 40 },
+  big: { fontFamily: "GeistPixel_400Regular", fontSize: 58, lineHeight: 72 },
+  number: { fontFamily: "GeistPixel_400Regular", fontSize: 34, lineHeight: 44 },
+  heading: { fontFamily: "GeistPixel_400Regular", fontSize: 31, lineHeight: 40 },
   small: { fontSize: 12, lineHeight: 19 },
   section: { paddingHorizontal: 20 },
-  bold: { fontFamily: "Inter_600SemiBold" },
+  bold: { fontFamily: "SpaceMono_700Bold" },
   gap: { height: 20 },
 });

@@ -1,48 +1,36 @@
-# Wearable Health Detective
+# Vitae
 
 ## Overview
 
-Wearable Health Detective is a mobile application that presents biological-age estimates using biomarker, physical-activity, and sleep measurements. Users can explore an example profile or enter their own measurements and request an estimate from a FastAPI machine-learning backend.
+Vitae is a mobile application that presents biological-age estimates using biomarker, physical-activity, and sleep measurements. Users can explore an example profile or enter their own measurements and request an estimate from a FastAPI machine-learning backend.
 
-The frontend is built with React Native, Expo, and TypeScript. It includes light and dark themes, a health dashboard, guided data entry, and a breakdown of the factors associated with each estimate. The frontend displays backend-generated explanations and habit suggestions, with an interactive home-screen widget preview.
+
+## Look and feel
+
+The design is dark and pixel-themed: near-black background, a pixel font (Geist Pixel) for numbers and headings with Space Mono for all other text, and glassy tiles whose colour is vivid at the edges and fades to a see-through centre (`src/Glass.tsx`). There is no background gradient. The accent colours are in `src/theme.ts`. The Vitae logo is a dot-matrix wordmark; the app icon, splash image, favicon and in-app logos in `assets/` were generated from it (`vitae-logo.png` for the light theme, `vitae-logo-light.png` for the dark theme).
 
 ## Features and screens
 
 ### Welcome and account screens
 
-- **Preview the app:** opens an example profile without requiring a backend connection.
+- **Get started:** a black loading screen shows the Vitae logo (fade-in, soft pulse, about two seconds) and slides it to the top-left corner; then a welcome screen ("Are you ready to turn back your biological clock?") asks for a name, followed by the data-entry form. You type your own values and the app builds the home screen, suggestions and habits from the backend's `POST /analyze` response. If the backend cannot be reached, the form offers **Use demo estimate instead**, which calculates a simplified estimate on the device (`src/localEstimate.ts`, not the trained model); the home screen then says "Demo estimate · backend not connected".
 - **Start with my own data:** opens a guest session with empty health-data states.
 - Sign-in and account-creation forms include email, password, and profile fields.
 - The sign-in screen supports showing and hiding the password.
 - Authentication and password recovery are not connected. Their controls display an explanatory message rather than creating or authenticating an account.
 
-### Summary dashboard
+### Home (orbit)
 
-- Biological-age card showing the estimate, chronological age, and age difference.
-- Decorative orbital rings around the estimate; these are not a score or confidence indicator.
-- Movement card showing average active minutes per day.
-- Sleep card showing average hours per night.
-- Biomarker shortcut showing BMI, blood glucose, and blood pressure when available.
-- Access to contributing factors, health-data entry, and Profile.
-- A chart of up to seven successful calculations from the current session.
-- Clearly labeled preview data and empty states when no measurements are available.
+- A time-aware greeting ("Good morning/afternoon/evening, Name!").
+- When the screen opens, the six circles spiral out from behind the centre and settle in orbit (instant with Reduce Motion), then float gently.
+- The biological age sits in the centre of the screen, surrounded by six smaller floating circles: **Sleep, Activity, Body** (BMI, waist), **Pressure** (blood pressure, pulse), **Blood sugar** (glucose, HbA1c) and **Other labs**. Each circle shows its current value; circles with no data are dashed and say "Add".
+- Tapping the centre circle expands into the Contributing factors page.
+- Tapping a surrounding circle zooms into it. The circle moves to the centre of a swipeable carousel, with the neighbouring circles peeking in at the sides (swipe, or tap a neighbour or a dot, to move between circles).
+- Below the circle are the suggestions for that circle, the entered values, how its factors affect the estimate, and a short explanation. Scrolling down expands the circle until it fills the page. The back button zooms back into the same circle on the home screen.
+- Below the orbit, "Suggested for you" lists the backend recommendations. Suggestions are matched to a circle by keywords in their text; when none match, general (non-personalised) tips are shown and labelled as such.
+- A chart of up to seven successful calculations from the current session, and clearly labelled preview data and empty states.
 
-### Activity
-
-- Average daily movement in MIMS per valid minute for entered activity data.
-- Average active minutes per day.
-- An illustrative seven-day chart in preview mode only.
-- Sleep summary showing average duration and the shortest-to-longest duration range.
-- Access to contributing factors and measurement entry.
-
-Daily activity history and step-count integration are not connected. MIMS measurements and step counts are not interchangeable.
-
-### Biomarkers
-
-- All entered biomarkers, including body measurements, blood pressure, glucose, cholesterol and other labs.
-- Units displayed alongside measurements.
-- Access to contributing factors and measurement entry.
-- Forty supported biomarker fields, with common fields shown first and additional labs expandable.
+The Activity patterns and Biomarkers links in Profile open the matching circles. The old Activity and Markers tabs were folded into these circles.
 
 ### Guided health-data entry
 
@@ -52,7 +40,7 @@ The form has three steps:
 2. **Measure:** enter measurements using separate Biomarkers, Activity, and Sleep tabs.
 3. **Review:** check the selected inputs and submit them for calculation.
 
-Users must provide at least one data source. Biomarkers may be partial; enabled sleep and activity sections must be complete. The Measure step includes a Fill sample values button for the laptop demo. Disabled sources are excluded from the request. Entries remain in the form while switching between source tabs and steps. Loading states and error messages provide feedback during calculation.
+Users must provide at least one data source. Biomarkers may be partial; enabled sleep and activity sections must be complete. Disabled sources are excluded from the request. Entries remain in the form while switching between source tabs and steps. Loading states and error messages provide feedback during calculation.
 
 ### Contributing factors
 
@@ -63,18 +51,19 @@ Users must provide at least one data source. Biomarkers may be partial; enabled 
 
 These values describe model associations, not proven causes of aging.
 
-### Habits and widget preview
+### Habits (roadmap)
 
-- Habit cards show the backend recommendation title, detail and frequency.
+- Habits are laid out as a winding path of round steps. Habits done today are lit up (coloured, with a check mark and the line leading to them filled); habits not yet done stay dimmed. The next step carries a START marker.
+- Step colours follow the circle each habit relates to. After the habits come streak milestones (3, 7 and 14 days), lit once your best active streak reaches them.
+- A banner shows how many habits are done today and your best streak.
+- Tapping a step expands it into a full page with the habit's detail and frequency, current streak and last-done date, why it was suggested (linked circle and its model factors), simple how-to tips, and a Mark done today / undo button.
 - Daily check-offs and streaks persist locally using AsyncStorage; matching titles keep their progress when the recommendation list changes.
-- Small and medium home-screen widget previews share check-offs with the Habits tab. These are in-app previews, not native widgets.
-- Preview habits are separate from real suggestions. Estimates and submitted health measurements remain in memory, so the widget requires a new estimate after reload. The saved habit list and streaks remain available.
 - Habit suggestions are not medical advice.
 
 ### Profile and preferences
 
 - Editable session name and chronological age.
-- Shortcuts to Activity and Biomarkers.
+- Shortcuts to the Activity and Biomarker circles.
 - Light/dark appearance toggle.
 - Editable backend API address.
 - Information about the estimate and its limitations.
@@ -84,10 +73,10 @@ Changing chronological age clears the previous estimate and session history so t
 
 ### Interface and navigation
 
-- Four primary tabs: **Summary**, **Activity**, **Markers**, and **Habits**.
-- Pastel backgrounds, a violet estimate card, rounded cards, and Inter typography.
+- Three primary tabs: **Home**, **Habits** and **Profile**.
+- Dark glass-style tiles, edge-glow buttons, pixel-art tab icons, and Geist Pixel plus Space Mono typography.
 - Navigation icons, button press feedback, and input focus borders.
-- Short fade and slide transitions that respect the device's Reduce Motion setting.
+- Shared-element style transitions (circle zoom, scroll-to-expand, habit expand) plus short fade and slide transitions. All motion respects the device's Reduce Motion setting.
 - Scrollable content, keyboard-aware layout, and safe-area handling.
 - Expo Router route files with a shared persistent layout that owns session state and screen rendering.
 
@@ -104,7 +93,7 @@ Changing chronological age clears the previous estimate and session history so t
 | Expo Linear Gradient | Gradient backgrounds and cards |
 | Expo Vector Icons | Interface and navigation icons |
 | React Native SVG | Decorative dashboard graphics |
-| Expo Font and Inter font package | Typography |
+| Expo Font, Space Mono and Geist Pixel font packages | Typography |
 | React Native Animated | Screen and form transitions |
 | React Native Safe Area Context | Device inset handling |
 | FastAPI | Separate analysis backend |
@@ -129,8 +118,7 @@ Exact dependency versions are recorded in `package.json` and `package-lock.json`
 2. In a terminal in the backend directory, activate its virtual environment, install `requirements.txt` if needed, and run `python -m uvicorn app.main:app --port 8000`. Open http://localhost:8000/docs and confirm POST /analyze is listed.
 3. Open the existing frontend's `mobile-frontend` directory in another terminal. Create a file named `.env` containing `EXPO_PUBLIC_API_URL=http://localhost:8000`.
 4. Run `npm ci`, then `npm run web`. Open http://localhost:5173 and use the phone-size device toolbar in Chrome if desired.
-5. Select Start with my own data, Add health data, enter age 45, continue to Measure, click Fill sample values, review and calculate. A successful response contains the age estimate, factors, explanation and habits.
-6. Open Contributing factors, then Habits. Check a habit in either the widget preview or the list and watch the same progress update.
+5. Select Start with my own data, Add health data, enter age 45, continue to Measure, fill in your values by hand, review and calculate. A successful response contains the age estimate, factors, explanation and habits.
 
 Without an Anthropic key the backend supplies fallback explanation/recommendation wording. Never put a backend API secret in the public frontend environment file.
 
@@ -143,7 +131,7 @@ npm ci
 npm start
 ```
 
-For a physical device, keep the phone and computer on the same Wi-Fi network and open the project using a compatible Expo client. Choose **Preview the app** to explore the interface without the backend.
+For a physical device, keep the phone and computer on the same Wi-Fi network and open the project using a compatible Expo client. Choose **Get started** to explore the interface without the backend.
 
 To run the browser preview:
 
@@ -321,7 +309,16 @@ The client validates the entire response and handles 422 validation failures, 50
 | `App.tsx` | Shared screen layout, route-based screen selection, and session state |
 | `src/app/_layout.tsx` | Expo Router root layout |
 | `src/app/*.tsx` | Routes for welcome, account screens, dashboard, measurements, profile, factors, and information |
-| `src/Dashboard.tsx` | Biological-age card and health-summary cards |
+| `src/localEstimate.ts` | Demo-mode estimate calculated on the device (not the trained model) |
+| `src/PixelIcon.tsx` | Pixel-art tab-bar icons |
+| `src/Glass.tsx` | Glassy gradient tiles and circles used across the app |
+| `src/Orbit.tsx` | Home orbit: centre age circle and six floating metric circles |
+| `src/MetricDetail.tsx` | Zoomed circle carousel, scroll-to-expand page, suggestions and values |
+| `src/metrics.ts` | Circle definitions, value summaries, suggestion and habit matching |
+| `src/Roadmap.tsx` | Habit path with lit and dimmed steps and streak milestones |
+| `src/HabitDetail.tsx` | Full-page habit view that the tapped step expands into |
+| `src/Expand.tsx` | Shared full-screen expand transition (centre circle to factors) |
+| `src/useReduceMotion.ts` | Reads the Reduce Motion accessibility setting |
 | `src/DataForm.tsx` | Three-step measurement entry and submission |
 | `src/Motion.tsx` | Transitions with reduced-motion support |
 | `src/ui.tsx` | Reusable text, cards, buttons, fields, and bar charts |
@@ -329,12 +326,11 @@ The client validates the entire response and handles 422 validation failures, 50
 | `src/model.ts` | API types, field definitions, validation, and demo fixtures |
 | `src/api.ts` | Analysis requests, response validation, and error handling |
 | `src/Results.tsx` | Estimate, explanation, contribution chart, missing inputs |
-| `src/Habits.tsx` | Recommendation cards, completion checkboxes, streaks |
-| `src/WidgetPreview.tsx` | Small and medium in-app widget previews |
 | `src/habits.ts` / `src/useHabits.ts` | Date/streak logic and shared persistent habit state |
 | `tests/habits.test.mjs` | Habit streak and undo tests |
 | `tests/model.test.mjs` | Input-validation and API-client tests |
-| `assets/` | App icon and platform image assets |
+| `tests/metrics.test.mjs` | Circle, suggestion-matching and greeting tests |
+| `assets/` | Vitae logo, app icon, splash and platform image assets |
 | `app.json` | Expo application configuration |
 | `package.json` | Dependencies and scripts |
 | `package-lock.json` | Locked dependency versions |
@@ -363,7 +359,7 @@ npm test
 npx expo export --platform web
 ```
 
-TypeScript and ESLint checks, 18 automated tests, and the web bundle export passed. API-client tests mock HTTP responses; actual inference must be verified with the trained model artifacts. Browser interaction, Safari, native-device behavior, and the backup demo recording still require manual verification.
+TypeScript and ESLint checks and 24 automated tests pass. The home, circle zoom, scroll-to-expand, habit path and habit expand flows were checked in the browser preview at phone size in both themes. API-client tests mock HTTP responses; actual inference must be verified with the trained model artifacts. The animations were not tried on a physical phone, so check their feel in Expo Go. Safari, native-device behavior, and the backup demo recording still require manual verification.
 
 Manual testing should cover preview navigation, both themes, guest data entry, all modality combinations, review and submission, returned factors, clearing a session, invalid ages, incomplete inputs, inconsistent sleep durations, and an unavailable backend.
 
